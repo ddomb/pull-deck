@@ -28,6 +28,9 @@ const EVERY_MS = 15_000
 const OPEN_MS = 40_000
 
 const snapshot = atom<Snapshot | null>(null)
+/** The last list, saved: Orca closes a components panel whenever it is hidden (`whenHidden: "keep"`
+ *  is for html panels only), so the next open draws this at once while setup loads a fresh one. */
+const saved = atom<Snapshot | null>('list', null, { persist: 'plugin' })
 const picked = atom<Scope | null>('picked', null, { persist: 'plugin' })
 const query = atom('')
 const found = atom<Found | null>(null)
@@ -39,12 +42,19 @@ const TONE: Record<string, Tone> = { success: 'success', error: 'danger', warnin
 const fmt = (n: number) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : n.toLocaleString('en-US'))
 
 async function reload(force = false) {
+  let next: Snapshot
   try {
-    set(snapshot, await plugin.request('deck.state', { force }))
+    next = await plugin.request('deck.state', { force })
   } catch (error) {
-    set(snapshot, { kind: 'error', message: (error as Error).message })
+    next = { kind: 'error', message: (error as Error).message }
   }
+  set(snapshot, next)
+  // Never a failure or a forgotten token: the next open must not repeat one, nor show the old rows.
+  set(saved, next.kind === 'list' ? next : null)
 }
+
+/** What the panel draws: this run's reply, or the saved list until the first one lands. */
+const current = () => read(snapshot) ?? read(saved)
 
 /** Every keystroke asks; a reply lands only if its text is still the field's. */
 async function search(text: string) {
@@ -75,7 +85,7 @@ async function open(input: { prId: string } | { scope: Scope }, mark: string) {
 /** Enter in search: ask again for the current text, then open the top match. */
 async function openTop(text: string) {
   await search(text)
-  const snap = read(snapshot)
+  const snap = current()
   const answer = read(found)
   if (snap?.kind !== 'list') return
   if (answer?.kind === 'failed') return set(said, { text: answer.message, ok: false })
@@ -94,7 +104,7 @@ export function setup(ctx: PanelContext): void {
 }
 
 export default function Panel() {
-  const snap = read(snapshot)
+  const snap = current()
   return (
     <Stack gap="sm">
       <Header snap={snap} />

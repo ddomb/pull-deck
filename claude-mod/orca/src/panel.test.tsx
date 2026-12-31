@@ -4,7 +4,7 @@ import { assert, mockHost, mount, test } from 'orca/testing'
 import { searchReply, state } from './fixtures'
 import { deckRows, toFound, toSnapshot } from './model.js'
 import * as panel from './panel'
-import type { Opened } from './protocol'
+import type { Opened, Snapshot } from './protocol'
 
 const snapshot = toSnapshot(200, JSON.stringify(state))
 const search = ({ query }: { query: string }) => toFound(query, 200, JSON.stringify(searchReply(query)))
@@ -64,5 +64,38 @@ test('the dock opens the whole scope and shows a failure in words', async () => 
   await view.press({ text: /^Open \d+ in/ })
   assert.deepEqual(opened, [{ scope: 'mine' }])
   assert.ok(view.find({ text: /Tab could not be grouped/ }))
+  await view.unmount()
+})
+
+/** What a closed panel left behind, drawn without setup: the first frame, before the worker answers. */
+async function reopened(answer: Snapshot) {
+  const first = await mount(panel, { host: mockHost({ requests: { 'deck.state': () => answer } }) })
+  const { plugin } = first.persisted
+  await first.unmount()
+  return mount(panel.default, { persisted: { plugin } })
+}
+
+test('a reopened panel draws the last list at once', async () => {
+  const view = await reopened(snapshot)
+  assert.deepEqual(drawn(view), ['pr-pr-1001', 'pr-pr-1002', 'pr-pr-1003'])
+  await view.unmount()
+})
+
+test('a reopened panel does not repeat a failure or a forgotten account', async () => {
+  for (const answer of [toSnapshot(0, ''), { kind: 'onboarding' } as const]) {
+    const view = await reopened(answer)
+    assert.ok(view.find({ text: /Loading/ }))
+    await view.unmount()
+  }
+})
+
+test('the fresh reply replaces the saved list', async () => {
+  if (snapshot.kind !== 'list') throw Error('fixture is not a list')
+  const fresh = { ...snapshot, scopes: { ...snapshot.scopes, mine: snapshot.scopes.mine.slice(0, 1) } }
+  const view = await mount(panel, {
+    host: mockHost({ requests: { 'deck.state': () => fresh } }),
+    persisted: { plugin: { list: snapshot } },
+  })
+  assert.deepEqual(drawn(view), ['pr-pr-1001'])
   await view.unmount()
 })
