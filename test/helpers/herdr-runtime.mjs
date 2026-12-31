@@ -4,6 +4,17 @@
 
 export const runtime = { props: {}, calls: [] };
 
+// Herdr gives each mod a localStorage; Node 22 has none.
+const stored = new Map();
+Object.defineProperty(globalThis, 'localStorage', {
+  configurable: true,
+  value: {
+    getItem: (key) => stored.get(key) ?? null,
+    setItem: (key, value) => stored.set(key, String(value)),
+    removeItem: (key) => stored.delete(key),
+  },
+});
+
 function element() {
   const node = { id: null, text: [], kids: [] };
   const self = new Proxy(
@@ -48,6 +59,9 @@ export const props = () => runtime.props;
 export const theme = () => new Proxy({}, { get: (_t, name) => `#${String(name)}` });
 export const settings = () => ({ zoom: 1 });
 export const checking = () => true;
+/** No layout block is shown, so a fold finds nothing to resize. */
+export const layout = () => null;
+export const run = (...args) => runtime.calls.push(['run', ...args]);
 export const home = () => '/Users/someone';
 export const nextCommand = () => new Promise(() => {});
 export const notify = (n) => runtime.calls.push(['notify', n]);
